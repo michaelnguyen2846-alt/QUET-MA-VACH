@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Quét Mã Vạch</title>
+<style>
+  :root{
+    --bg: #0a0d0a;
+    --surface: #12160f;
+    --surface-2: #1a201a;
+    --line: #263226;
+    --text: #eef3ea;
+    --text-dim: #8ba088;
+    --laser: #ff3b30;
+    --ok: #4fd671;
+    --ok-bg: #10261a;
+    --warn: #ffb648;
+    --warn-bg: #2a1f0e;
+    --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  *{ box-sizing: border-box; }
+  html,body{
+    margin:0; padding:0; background:var(--bg); color:var(--text);
+    font-family:var(--sans); height:100%; -webkit-tap-highlight-color: transparent;
+  }
+  #app{ max-width: 480px; margin: 0 auto; min-height: 100vh; display:flex; flex-direction:column; }
+
+  header{
+    padding: 18px 20px 12px; display:flex; align-items:baseline; justify-content:space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  header h1{
+    font-size: 17px; margin:0; letter-spacing: 0.02em; font-weight: 700;
+  }
+  header h1 span{ color: var(--laser); }
+  header .count{ font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+
+  nav{ display:flex; border-bottom: 1px solid var(--line); }
+  nav button{
+    flex:1; background:none; border:none; color: var(--text-dim); font-family: var(--sans);
+    font-size: 13px; font-weight:600; padding: 12px 0; cursor:pointer; letter-spacing:0.03em;
+    border-bottom: 2px solid transparent;
+  }
+  nav button.active{ color: var(--text); border-bottom-color: var(--laser); }
+
+  main{ flex:1; display:flex; flex-direction:column; }
+  .screen{ display:none; flex:1; flex-direction:column; }
+  .screen.active{ display:flex; }
+
+  /* --- Scan screen --- */
+  .viewfinder{
+    position:relative; margin: 16px 20px 0; border-radius: 14px; overflow:hidden;
+    background:#000; aspect-ratio: 4/3; border:1px solid var(--line);
+  }
+  .viewfinder video{ width:100%; height:100%; object-fit:cover; display:block; }
+  .viewfinder .mask{
+    position:absolute; inset:0;
+    background:
+      linear-gradient(to bottom, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 78%, rgba(0,0,0,.55) 100%);
+    pointer-events:none;
+  }
+  .scan-box{
+    position:absolute; left:10%; right:10%; top:32%; bottom:32%;
+    border: 1.5px solid rgba(255,255,255,.35); border-radius: 8px; pointer-events:none;
+  }
+  .scan-box::before, .scan-box::after{
+    content:""; position:absolute; width:18px; height:18px; border: 2.5px solid var(--ok);
+  }
+  .scan-box::before{ top:-2px; left:-2px; border-right:none; border-bottom:none; }
+  .scan-box::after{ bottom:-2px; right:-2px; border-left:none; border-top:none; }
+  .laser{
+    position:absolute; left:10%; right:10%; top:32%; height:2px; background: var(--laser);
+    box-shadow: 0 0 8px 1px var(--laser); animation: sweep 1.7s ease-in-out infinite;
+    pointer-events:none;
+  }
+  @keyframes sweep{
+    0%,100%{ top:32%; opacity:.9; }
+    50%{ top: calc(68% - 2px); opacity:.55; }
+  }
+  .cam-msg{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    padding: 24px; text-align:center; font-size:13px; color: var(--text-dim); line-height:1.5;
+  }
+
+  .result{
+    margin: 14px 20px 0; border-radius: 12px; padding: 14px 16px; border:1px solid var(--line);
+    background: var(--surface); min-height: 62px; display:flex; flex-direction:column; justify-content:center;
+    transition: background .15s, border-color .15s;
+  }
+  .result .code{ font-family: var(--mono); font-size: 12px; color: var(--text-dim); letter-spacing: 0.04em; }
+  .result .name{ font-size: 17px; font-weight:700; margin-top:3px; }
+  .result.ok{ background: var(--ok-bg); border-color: #1f4a2d; }
+  .result.ok .name{ color: var(--ok); }
+  .result.warn{ background: var(--warn-bg); border-color: #4a3714; }
+  .result.warn .name{ color: var(--warn); }
+  .result.idle .name{ color: var(--text-dim); font-weight:500; font-size:14px; }
+
+  .add-row{ display:none; gap:8px; margin: 10px 20px 0; }
+  .add-row.show{ display:flex; }
+  .add-row input{ flex:1; }
+  .add-row button{ white-space:nowrap; }
+
+  .manual{ margin: 14px 20px 0; display:flex; gap:8px; }
+  .manual input{ flex:1; }
+
+  input[type=text]{
+    background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 10px; padding: 11px 12px; font-size: 14px; font-family: var(--mono);
+    outline:none;
+  }
+  input[type=text]:focus{ border-color: var(--laser); }
+  input[type=text]::placeholder{ color: var(--text-dim); font-family: var(--sans); }
+
+  button.btn{
+    background: var(--surface-2); color: var(--text); border:1px solid var(--line);
+    border-radius: 10px; padding: 11px 16px; font-size: 13px; font-weight:600; cursor:pointer;
+  }
+  button.btn.primary{ background: var(--ok); color: #06210f; border-color: var(--ok); }
+  button.btn.laser{ background: var(--laser); color: #2a0300; border-color: var(--laser); }
+  button.btn:active{ opacity:.8; }
+
+  .toggle-cam{
+    margin: 10px 20px 0; background:none; border:none; color: var(--text-dim);
+    font-size: 12px; text-decoration:underline; cursor:pointer; align-self:flex-start;
+  }
+
+  .history{ margin: 18px 20px 0; }
+  .history h2{ font-size: 12px; letter-spacing:.08em; text-transform:uppercase; color: var(--text-dim); margin: 0 0 8px; }
+  .hist-item{
+    display:flex; justify-content:space-between; gap:10px; padding: 10px 0; border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .hist-item .h-name{ font-weight:600; }
+  .hist-item .h-code{ font-family: var(--mono); color: var(--text-dim); font-size:11px; }
+  .hist-item .h-time{ color: var(--text-dim); font-size: 11px; white-space:nowrap; }
+  .empty{ color: var(--text-dim); font-size: 13px; padding: 16px 0; text-align:center; }
+
+  /* --- Product list screen --- */
+  .list-wrap{ padding: 16px 20px 90px; flex:1; overflow-y:auto; }
+  .new-product{
+    display:flex; flex-direction:column; gap:8px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 16px;
+  }
+  .new-product .row{ display:flex; gap:8px; }
+  .product-item{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding: 12px 0; border-bottom: 1px solid var(--line);
+  }
+  .product-item .p-name{ font-weight:600; font-size:14px; }
+  .product-item .p-code{ font-family: var(--mono); font-size:11px; color: var(--text-dim); }
+  .product-item .del{ background:none; border:none; color:#ff6a5f; font-size:12px; cursor:pointer; padding: 6px; }
+
+  footer{
+    padding: 10px 20px 18px; text-align:center; font-size:11px; color: var(--text-dim);
+    border-top: 1px solid var(--line);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <h1>Quét<span>•</span>Mã Vạch</h1>
+    <span class="count" id="productCount">0 sản phẩm</span>
+  </header>
+
+  <nav>
+    <button class="active" data-screen="scan">QUÉT MÃ</button>
+    <button data-screen="list">DANH SÁCH SẢN PHẨM</button>
+  </nav>
+
+  <main>
+    <!-- SCAN SCREEN -->
+    <section class="screen active" id="screen-scan">
+      <div class="viewfinder">
+        <video id="video" playsinline muted></video>
+        <div class="mask"></div>
+        <div class="scan-box" id="scanBox"></div>
+        <div class="laser" id="laserLine"></div>
+        <div class="cam-msg" id="camMsg" style="display:none;"></div>
+      </div>
+
+      <button class="toggle-cam" id="toggleCam">Tạm dừng camera</button>
+
+      <div class="result idle" id="resultBox">
+        <div class="code">SẴN SÀNG</div>
+        <div class="name">Đưa mã vạch vào khung hình</div>
+      </div>
+
+      <div class="add-row" id="addRow">
+        <input type="text" id="addNameInput" placeholder="Nhập tên sản phẩm...">
+        <button class="btn primary" id="saveNewBtn">Lưu</button>
+      </div>
+
+      <div class="manual">
+        <input type="text" id="manualInput" placeholder="Hoặc nhập mã vạch tay...">
+        <button class="btn" id="manualBtn">Tìm</button>
+      </div>
+
+      <div class="history">
+        <h2>Lịch sử quét gần đây</h2>
+        <div id="historyList"><div class="empty">Chưa có lượt quét nào</div></div>
+      </div>
+    </section>
+
+    <!-- PRODUCT LIST SCREEN -->
+    <section class="screen" id="screen-list">
+      <div class="list-wrap">
+        <div class="new-product">
+          <div class="row">
+            <input type="text" id="pCode" placeholder="Mã vạch">
+            <input type="text" id="pName" placeholder="Tên sản phẩm" style="font-family:var(--sans)">
+          </div>
+          <button class="btn primary" id="pAddBtn">+ Thêm sản phẩm</button>
+        </div>
+        <div id="productList"><div class="empty">Chưa có sản phẩm nào được lưu</div></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>Mẹo: mở bằng trình duyệt Chrome trên Android, sau đó chọn "Thêm vào Màn hình chính" để dùng như một app.</footer>
+</div>
+
+<script>
+(function(){
+  const products = {};      // { code: name }
+  let history = [];         // [{code,name,time}]
+  let stream = null, video, detecting = false, paused = false, detectTimer = null;
+  let lastSeenCode = null, lastSeenAt = 0;
+  let pendingUnknownCode = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- storage ----------
+  async function loadData(){
+    try{
+      const r = await window.storage.get('products', false);
+      if(r && r.value){ Object.assign(products, JSON.parse(r.value)); }
+    }catch(e){ /* no products yet */ }
+    try{
+      const r = await window.storage.get('history', false);
+      if(r && r.value){ history = JSON.parse(r.value); }
+    }catch(e){ /* no history yet */ }
+    renderProductCount();
+    renderProductList();
+    renderHistory();
+  }
+  async function saveProducts(){
+    try{ await window.storage.set('products', JSON.stringify(products), false); }
+    catch(e){ console.error('Không lưu được sản phẩm', e); }
+  }
+  async function saveHistory(){
+    try{ await window.storage.set('history', JSON.stringify(history.slice(0,30)), false); }
+    catch(e){ console.error('Không lưu được lịch sử', e); }
+  }
+
+  // ---------- nav ----------
+  document.querySelectorAll('nav button').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+      document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+      btn.classList.add('active');
+      $('screen-'+btn.dataset.screen).classList.add('active');
+    });
+  });
+
+  // ---------- camera + detection ----------
+  let detector = null;
+
+  async function initCamera(){
+    video = $('video');
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      video.srcObject = stream;
+      await video.play();
+    }catch(e){
+      showCamMessage('Không truy cập được camera. Kiểm tra quyền camera của trình duyệt, hoặc dùng ô nhập mã tay bên dưới.');
+      return;
+    }
+
+    if('BarcodeDetector' in window){
+      try{
+        const formats = await BarcodeDetector.getSupportedFormats();
+        detector = new BarcodeDetector({ formats });
+        startDetectLoop();
+      }catch(e){
+        showCamMessage('Trình duyệt không hỗ trợ quét tự động. Dùng ô nhập mã tay bên dưới.');
+      }
+    }else{
+      showCamMessage('Trình duyệt này chưa hỗ trợ quét mã tự động (thử Chrome trên Android). Dùng ô nhập mã tay bên dưới.');
+    }
+  }
+
+  function showCamMessage(msg){
+    const el = $('camMsg');
+    el.textContent = msg;
+    el.style.display = 'flex';
+    $('laserLine').style.display = 'none';
+    $('scanBox').style.display = 'none';
+  }
+
+  function startDetectLoop(){
+    detecting = true;
+    detectTimer = setInterval(async ()=>{
+      if(paused || !detecting || !video || video.readyState < 2) return;
+      try{
+        const codes = await detector.detect(video);
+        if(codes && codes.length){
+          handleCode(codes[0].rawValue.trim());
+        }
+      }catch(e){ /* transient detection error, ignore */ }
+    }, 350);
+  }
+
+  $('toggleCam').addEventListener('click', ()=>{
+    paused = !paused;
+    $('toggleCam').textContent = paused ? 'Tiếp tục camera' : 'Tạm dừng camera';
+    $('laserLine').style.animationPlayState = paused ? 'paused' : 'running';
+  });
+
+  // ---------- handling a scanned/entered code ----------
+  function handleCode(code){
+    const now = Date.now();
+    if(code === lastSeenCode && (now - lastSeenAt) < 2500) return; // debounce repeats
+    lastSeenCode = code; lastSeenAt = now;
+    showResult(code);
+  }
+
+  function showResult(code){
+    const box = $('resultBox');
+    const name = products[code];
+    $('addRow').classList.remove('show');
+    pendingUnknownCode = null;
+
+    if(name){
+      box.className = 'result ok';
+      box.innerHTML = '<div class="code">'+escapeHtml(code)+'</div><div class="name">'+escapeHtml(name)+'</div>';
+      pushHistory(code, name);
+    }else{
+      box.className = 'result warn';
+      box.innerHTML = '<div class="code">'+escapeHtml(code)+'</div><div class="name">Chưa có trong danh sách</div>';
+      pendingUnknownCode = code;
+      $('addRow').classList.add('show');
+      $('addNameInput').value = '';
+      $('addNameInput').focus();
+    }
+  }
+
+  $('saveNewBtn').addEventListener('click', async ()=>{
+    if(!pendingUnknownCode) return;
+    const name = $('addNameInput').value.trim();
+    if(!name) return;
+    products[pendingUnknownCode] = name;
+    await saveProducts();
+    renderProductCount();
+    renderProductList();
+    showResult(pendingUnknownCode); // re-render as found
+  });
+
+  $('manualBtn').addEventListener('click', ()=>{
+    const v = $('manualInput').value.trim();
+    if(!v) return;
+    handleCode(v);
+    $('manualInput').value = '';
+  });
+  $('manualInput').addEventListener('keydown', (e)=>{
+    if(e.key === 'Enter'){ $('manualBtn').click(); }
+  });
+
+  // ---------- history ----------
+  function pushHistory(code, name){
+    history.unshift({ code, name, time: new Date().toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'}) });
+    history = history.slice(0, 30);
+    saveHistory();
+    renderHistory();
+  }
+
+  function renderHistory(){
+    const el = $('historyList');
+    if(!history.length){ el.innerHTML = '<div class="empty">Chưa có lượt quét nào</div>'; return; }
+    el.innerHTML = history.slice(0,10).map(h=>
+      '<div class="hist-item"><div><div class="h-name">'+escapeHtml(h.name)+'</div><div class="h-code">'+escapeHtml(h.code)+'</div></div><div class="h-time">'+escapeHtml(h.time)+'</div></div>'
+    ).join('');
+  }
+
+  // ---------- product list screen ----------
+  $('pAddBtn').addEventListener('click', async ()=>{
+    const code = $('pCode').value.trim();
+    const name = $('pName').value.trim();
+    if(!code || !name) return;
+    products[code] = name;
+    await saveProducts();
+    $('pCode').value = ''; $('pName').value = '';
+    renderProductCount();
+    renderProductList();
+  });
+
+  function renderProductList(){
+    const el = $('productList');
+    const codes = Object.keys(products);
+    if(!codes.length){ el.innerHTML = '<div class="empty">Chưa có sản phẩm nào được lưu</div>'; return; }
+    el.innerHTML = codes.map(code=>
+      '<div class="product-item"><div><div class="p-name">'+escapeHtml(products[code])+'</div><div class="p-code">'+escapeHtml(code)+'</div></div><button class="del" data-code="'+escapeHtml(code)+'">Xóa</button></div>'
+    ).join('');
+    el.querySelectorAll('.del').forEach(btn=>{
+      btn.addEventListener('click', async ()=>{
+        delete products[btn.dataset.code];
+        await saveProducts();
+        renderProductCount();
+        renderProductList();
+      });
+    });
+  }
+
+  function renderProductCount(){
+    $('productCount').textContent = Object.keys(products).length + ' sản phẩm';
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  // ---------- boot ----------
+  loadData().then(initCamera);
+})();
+</script>
+</body>
+</html>
